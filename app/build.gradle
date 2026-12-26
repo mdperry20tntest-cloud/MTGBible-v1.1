@@ -1,0 +1,8 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+    namespace 'com.tcgbible'
+    compileSdk 34
+    defaultConfig { applicationId 'com.tcgbible'; minSdk 29; targetSdk 34; versionCode 2; versionName '1.1' }
+    signingConfigs { debug { storeFile file('tcg.keystore'); storePassword 'tcgbible'; keyAlias 'tcg'; keyPassword 'tcgbible' } }
+}
+dependencies { implementation 'com.google.mlkit:text-recognition:16.0.1' }
