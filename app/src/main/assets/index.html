@@ -15,9 +15,10 @@ input{font:inherit;width:100%;min-height:46px;border-radius:10px;border:2px soli
 img{width:44px;border-radius:5px}img.full{width:70%;display:block;margin:0 auto 10px;border-radius:14px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#181226}nav button{flex:1;border:0;border-top:3px solid transparent;border-radius:0;height:58px;padding:0}nav .on{background:none;color:#fff;border-color:#c9a24a}
 #msg{position:fixed;bottom:66px;left:16px;right:16px;background:#5b4396;color:#fff;border-radius:10px;padding:10px;display:none}
+#full,#ask{display:none;position:fixed;inset:0;z-index:5;background:#000e;align-items:center;justify-content:center;padding:16px}#full img{width:100%;max-height:100%;object-fit:contain;border-radius:18px}#ask .box{width:100%}
 </style></head><body>
 <header><i></i><h1>TCG Bible</h1><p>My Magic: The Gathering collection</p><small>Art: Meel Tamphanon · © Wizards of the Coast · Scryfall</small></header>
-<main id="m"></main><div id="msg"></div><nav id="n"></nav><input type="file" id="f" hidden>
+<main id="m"></main><div id="msg"></div><div id="full" onclick="this.style.display='none'"></div><div id="ask"></div><nav id="n"></nav><input type="file" id="f" hidden>
 <script>
 let S={cards:[],info:{},last:{},prev:{},hist:[],ov:{},spent:0,sets:'fca,fic,fin,eoe,eos,eoc,tla,bfz',rate:1.4233,day:'',miss:{}};
 try{Object.assign(S,JSON.parse(localStorage.tcg||'{}'))}catch(e){}
@@ -88,48 +89,62 @@ function row(c){const i=S.info[c.id]||{name:'Not loaded yet',set:'',img:''},d=ch
 function renderList(){const f={Value:(a,b)=>price(b)-price(a),Name:(a,b)=>(S.info[a.id]?.name||'').localeCompare(S.info[b.id]?.name||''),'Change ↑':(a,b)=>change(a)-change(b),'Change ↓':(a,b)=>change(b)-change(a)}[sort];
  const a=S.cards.filter(c=>{const i=S.info[c.id]||{};return `${i.name} ${i.set}#${i.cn} ${c.fin}`.toLowerCase().includes(q.toLowerCase())}).sort(f);
  $('l').innerHTML=a.slice(0,150).map(row).join('')+(a.length>150?`<p class="m">Showing 150 of ${a.length}. Search to narrow.</p>`:'')}
-let scan=null,stream=null,waiting=false;
+let scan=null;
 const newScan=()=>({foil:false,qty:1,bad:{}});
 function startScan(){scan=newScan();draw();scrollTo(0,0)}
-function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;waiting=false}
-async function camera(){const v=$('v');if(!v){stopCam();return}
- if(!stream){if(camera.on)return;camera.on=true;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}})}catch(e){say('Camera not available. Check the app permission.')}camera.on=false}
- const el=$('v');if(!el){stopCam();return}if(stream&&el.srcObject!=stream){el.srcObject=stream;el.play()}}
-setInterval(()=>{const v=$('v');if(!v||!v.videoWidth||waiting||scan.looking)return;waiting=true;
- const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);Android.ocr(c.toDataURL('image/jpeg',.9).split(',')[1])},900);
 function found(card){scan.card=card;scan.picks=null;scan.open=false;scan.foil=false;scan.qty=1;draw()}
 async function lookup(set,num){const s=scan,k=set+num;s.looking=true;
- try{const c=await api(`https://api.scryfall.com/cards/${encodeURIComponent(set.toLowerCase())}/${encodeURIComponent(num)}`);if(scan==s)found(c)}catch(e){s.bad[k]=1}s.looking=false}
-function scanned(t){waiting=false;if(!scan||scan.card||scan.picks||scan.looking)return;
+ try{say('Looking up…',1);const c=await api(`https://api.scryfall.com/cards/${encodeURIComponent(set.toLowerCase())}/${encodeURIComponent(num)}`);if(scan==s){say('Card found');found(c)}}catch(e){say('No card found for '+set+' '+num+'. Try again.')}s.looking=false}
+function scanned(t){if(!scan||scan.card||scan.picks||scan.looking)return;
  const set=t.match(/\b([A-Z0-9]{3,4})\b[^A-Za-z0-9\n]{0,4}(?:EN|JA|DE|FR|IT|ES|PT)\b/),num=t.match(/\b(\d{1,4})\s*\/\s*\d{2,4}/)||t.match(/\b[CURMLTSP]\s?(\d{3,4})\b/)||t.match(/\b(0\d{3})\b/);
- if(set&&num&&!scan.bad[set[1]+ +num[1]])lookup(set[1],String(+num[1]))}
+ if(set&&num)lookup(set[1],String(+(num[1])))}
 async function printings(name){try{say('Searching…',1);const c=await api('https://api.scryfall.com/cards/named?fuzzy='+encodeURIComponent(name));
  scan.picks=(await api('https://api.scryfall.com/cards/search?unique=prints&q='+encodeURIComponent('!"'+c.name+'" game:paper'))).data.slice(0,80);scan.card=null;say('Pick the set and number')}catch(e){say('No card found')}draw()}
+async function manualSearch(){const clean=id=>$(id).value.replace(/["\\]/g,'').trim(),name=clean('mn'),num=clean('mc').replace(/^#/,'').replace(/\/.*/,'').replace(/^0+(?=\d)/,''),set=clean('ms');
+ if(!name&&!num){say('Enter a name or number');return}const s=scan;
+ const query=[...name.split(/\s+/).filter(Boolean).map(w=>`name:"${w}"`),num&&`cn:"${num}"`,set&&`e:"${set}"`,'game:paper'].filter(Boolean).join(' ');
+ try{say('Searching…',1);const r=await api('https://api.scryfall.com/cards/search?unique=prints&order=released&q='+encodeURIComponent(query));if(scan!=s)return;
+  s.picks=r.data.slice(0,80);s.card=null;say(r.has_more||r.data.length>80?'Showing the first 80. Add more detail to narrow.':'Pick your card');draw();scrollTo(0,0)}catch(e){say('No card found')}}
+let menu=null;
+function zoomCard(src){$('full').innerHTML=`<img src="${src}" alt="Card">`;$('full').style.display='flex'}
+function ask(text,yes){$('ask').innerHTML=`<div class="box"><p>${esc(text)}</p><div class="actions"><button id="no">No</button><button class="on" id="yes">Yes</button></div></div>`;$('ask').style.display='flex';
+ $('no').onclick=()=>$('ask').style.display='none';$('yes').onclick=()=>{$('ask').style.display='none';yes()}}
+function addCopy(f){const c=card,i=S.info[c.id];f=f||c.fin;ask('Are you sure you want to add this card?',()=>{let have=S.cards.find(x=>x.id==c.id&&x.fin==f);
+ if(have)have.qty++;else S.cards.push(have={id:c.id,fin:f,qty:1,added:iso()});have.s=1;S.last[key(have)]??=usd(i,f);card=have;menu=null;save();draw();say('Card added')})}
+function removeCopy(){const c=card;ask('Are you sure you want to remove one copy?',()=>{if(--c.qty<1){S.cards.splice(S.cards.indexOf(c),1);card=null}menu=null;save();draw();say('Card removed')})}
+function actions(c,i){if(menu!==c)return '<button class="on" style="width:100%" onclick="menu=card;draw()">⋮ Actions</button>';
+ return '<div class="actions">'+(c.qty?'<button onclick="addCopy()">Add a copy</button><button onclick="removeCopy()">Remove a copy</button>':'<button onclick="addCopy()">Add card</button>'+(c.fin!='foil'&&i.fin.includes('foil')?'<button onclick="addCopy(\'foil\')">Add as foil</button>':''))+'<button onclick="menu=null;draw()">Close</button></div>'}
 function addScan(){const c=scan.card,i=slim(c),f=fin(i,scan.foil?'foil':'normal'),k=c.id+'|'+f,q=scan.qty;
  const have=S.cards.find(x=>x.id==c.id&&x.fin==f);if(have){have.qty+=q;have.s=1}else S.cards.push({id:c.id,fin:f,qty:q,s:1,added:iso()});
  S.info[c.id]=i;S.last[k]??=usd(i,f);save();say(c.name+' added');startScan()}
-function dropOne(){const c=card;if(!confirm('Remove one copy?'))return;if(--c.qty<1){S.cards.splice(S.cards.indexOf(c),1);card=null}save();draw()}
 function exportCards(){Android.save('TCGBible_cards_'+today()+'.csv','Scryfall ID,Foil,Quantity,Date Added,Name\n'+S.cards.map(c=>`${c.id},${c.fin},${c.qty},${c.added||''},"${(S.info[c.id]?.name||'').replace(/"/g,'""')}"`).join('\n'))}
 function scanView(){const c=scan.card;let h='<div class="chips"><button onclick="back()">‹ Done</button>'+(c||scan.picks?'<button class="on" onclick="startScan()">Scan next</button>':'')+'</div>';
  if(c){const i=slim(c),f=fin(i,scan.foil?'foil':'normal'),p=money(usd(i,f)*S.rate);
   if(!scan.open)h+=`<div class="box row hi" onclick="scan.open=true;draw()"><img src="${i.img}" alt=""><div style="flex:1"><b>${esc(c.name)}</b><div class="m">${c.set.toUpperCase()} #${esc(c.collector_number)} · tap for options</div></div><b>${p}</b></div>`;
-  else h+=`<img class="full" src="${i.img}" alt=""><div class="box"><b>${esc(c.name)}</b><div class="m">${c.set.toUpperCase()} #${esc(c.collector_number)} · ${i.r}</div><div class="big">${p}</div>
+  else h+=`<img class="full" src="${i.img}" alt="" onclick="zoomCard(this.src)"><div class="box"><b>${esc(c.name)}</b><div class="m">${c.set.toUpperCase()} #${esc(c.collector_number)} · ${i.r}</div><div class="big">${p}</div>
    <div class="actions"><button class="${scan.foil?'on':''}" onclick="scan.foil=!scan.foil;draw()">Foil: ${f=='foil'?'yes':'no'}</button><button onclick="printings(scan.card.name)">Change set / number</button>
    <button onclick="scan.qty=Math.max(1,scan.qty-1);draw()">− Copies: ${scan.qty}</button><button onclick="scan.qty++;draw()">+ Copy</button></div><p><button class="on" style="width:100%" onclick="addScan()">Add to collection</button></p></div>`;
  }else if(scan.picks)h+=scan.picks.map((p,n)=>`<div class="box row" onclick="found(scan.picks[${n}]);scan.open=true;draw();scrollTo(0,0)"><img loading="lazy" src="${slim(p).img}" alt=""><div style="flex:1"><b>${p.set.toUpperCase()} #${esc(p.collector_number)}</b><div class="m">${esc(p.set_name)}</div></div></div>`).join('');
- else h+='<video id="v" muted playsinline style="width:100%;border:2px solid #c9a24a;border-radius:14px"></video><p class="m">Hold the bottom-left corner of the card steady and in focus.</p><input id="sc" placeholder="Older card? Type its name"><button onclick="printings($(\'sc\').value)">Search</button>';
+ else h+='<p><button class="on" style="width:100%" onclick="Android.scan()">Scan with camera</button></p><div class="box"><b>Add card manually</b><p class="m">Enter a name, a collector number, or both. A set code narrows the list.</p><input id="mn" placeholder="Card name"><input id="mc" placeholder="Collector number"><input id="ms" placeholder="Set code (optional)"><button class="on" onclick="manualSearch()">Find card</button></div>';
  return h}
 const ebay=(name,cn)=>esc('https://www.ebay.com.au/sch/i.html?_nkw='+encodeURIComponent(`${name.split(' // ')[0]} ${cn} mtg`)+'&LH_PrefLoc=1');
 async function openMissing(set,cn){try{say('Loading…',1);const c=await api(`https://api.scryfall.com/cards/${set}/${encodeURIComponent(cn)}`),i=slim(c);S.info[c.id]=i;card={id:c.id,fin:fin(i,'normal'),qty:0};$('msg').style.display='none';draw();scrollTo(0,0)}catch(e){say('Could not load the card')}}
 function reset(){if(confirm('Factory reset: delete ALL cards, history, overrides and settings?')&&confirm('This cannot be undone. Delete everything?')){localStorage.removeItem('tcg');location.reload()}}
+let sq='';
+const missRow=(code,x)=>`<div class="row" style="border-top:1px solid #5b4396;margin-top:10px;padding:10px 0 4px" onclick="openMissing('${code}','${esc(x.cn)}')"><b>${sq?code.toUpperCase()+' ':''}#${esc(x.cn)} ${esc(x.name)}</b><span>${x.usd?money(x.usd*S.rate):''}</span></div>`;
+function renderSets(){const term=sq.trim().toLowerCase().replace(/^#/,''),box=$('sr');if(!box)return;
+ $('sl').style.display=term?'none':'';if(!term){box.innerHTML='';return}
+ const own=new Set(S.cards.map(c=>S.info[c.id]).filter(Boolean).map(i=>i.set+'#'+i.cn));
+ const a=Object.entries(S.miss).flatMap(([code,l])=>l.filter(x=>!own.has(code+'#'+x.cn)&&(/^\d+$/.test(term)?x.cn.replace(/^0+/,'')==term.replace(/^0+/,''):x.name.toLowerCase().includes(term))).map(x=>[code,x]));
+ box.innerHTML='<div class="box">'+(a.slice(0,100).map(m=>missRow(...m)).join('')||'No missing card matches.')+'</div>'}
 function draw(){let h='';
  if(scan)h=scanView();
  else if(card!=null){const c=card,i=S.info[c.id],p=price(c);
   if(!i)h='<p>Refresh prices first.</p>';else{const e='https://www.ebay.com.au/sch/i.html?_nkw='+encodeURIComponent(`${i.name.split(' // ')[0]} ${i.cn} mtg`)+'&LH_PrefLoc=1';
   const check=S.ov[key(c)]==null&&i.promo.includes('surgefoil')&&fin(i,c.fin)=='foil'&&p<15;
-  h=`<img class="full" src="${i.img}" alt=""><div class="box"><b>${esc(i.name)}</b><div class="m">${i.set.toUpperCase()} #${esc(i.cn)} · ${c.fin} · ×${c.qty}</div><div class="m">Rarity: <span style="text-transform:capitalize">${i.r||'refresh prices'}</span> · Date added: ${c.qty?c.added||'not recorded':'not in collection'}</div><div class="big">${money(p)}</div>${delta(change(c))}${check?'<div class="dn">Check price: surge foil</div>':''}</div>
+  h=`<img class="full" src="${i.img}" alt="" onclick="zoomCard(this.src)"><div class="box"><b>${esc(i.name)}</b><div class="m">${i.set.toUpperCase()} #${esc(i.cn)} · ${c.fin} · ×${c.qty}</div><div class="m">Rarity: <span style="text-transform:capitalize">${i.r||'refresh prices'}</span> · Date added: ${c.qty?esc(c.added||'not recorded'):'not in collection'}</div><div class="big">${money(p)}</div>${delta(change(c))}${check?'<div class="dn">Check price: surge foil</div>':''}</div>
   <div class="box"><div class="m">Your price for one copy (AUD). Leave empty to use Scryfall.</div><input id="ov" type="number" inputmode="decimal" value="${S.ov[key(c)]??''}"><button onclick="setOv()">Save price</button></div>
-  <div class="actions"><a class="btn on" href="${e}">eBay listings</a><a class="btn" href="${e}&LH_Sold=1&LH_Complete=1">eBay sold</a><a class="btn" href="${i.url}">Scryfall</a>${c.s?'<button onclick="dropOne()">Remove one</button>':''}</div>`}
+  <div class="actions"><a class="btn on" href="${e}">eBay listings</a><a class="btn" href="${e}&LH_Sold=1&LH_Complete=1">eBay sold</a><a class="btn" href="${i.url}">Scryfall</a></div><div style="margin-top:10px">${actions(c,i)}</div>`}
   h='<div class="chips"><button onclick="back()">‹ Back</button></div>'+h}
  else if(!S.cards.length&&tab!='Settings')h='<div class="box">Import your ManaBox CSV to start.<p><button class="on" onclick="$(\'f\').click()">Choose file</button> <button onclick="startScan()">Scan a card</button></p></div>';
  else if(tab=='Home'){const v=total(),first=S.hist[0],m=S.cards.map(c=>({c,d:change(c)*c.qty})).filter(x=>x.d).sort((a,b)=>b.d-a.d);
@@ -140,13 +155,19 @@ function draw(){let h='';
   <button onclick="refresh()">Refresh prices</button>`}
  else if(tab=='Collection')h=`<p><button class="on" onclick="startScan()">📷 Scan a card</button></p><input placeholder="Search name, set or finish" value="${esc(q)}" oninput="q=this.value;renderList()">${chips(['Value','Name','Change ↑','Change ↓'],sort,'sort')}<div id="l"></div>`;
  else if(tab=='Sets'){const own=new Set(S.cards.map(c=>S.info[c.id]).filter(Boolean).map(i=>i.set+'#'+i.cn));
-  h=Object.entries(S.miss).map(([code,a])=>{const no=a.filter(x=>!own.has(code+'#'+x.cn)),n=a.length-no.length;
-   return `<div class="box"><div class="row"><b>${code.toUpperCase()}</b><span class="m">${n}/${a.length}</span></div><progress max="${a.length}" value="${n}" style="width:100%;accent-color:#9b7fd1"></progress><button onclick="shown=shown=='${code}'?'':'${code}';draw()">${no.length} missing</button>${shown==code?no.map(x=>`<div style="border-top:1px solid #5b4396;margin-top:10px;padding-top:8px"><div class="row" onclick="openMissing('${code}','${esc(x.cn)}')"><b>#${esc(x.cn)} ${esc(x.name)}</b><span>${x.usd?money(x.usd*S.rate):''}</span></div><div class="actions"><a class="btn" href="${ebay(x.name,x.cn)}">eBay</a><a class="btn" href="${x.url}">Scryfall</a></div></div>`).join(''):''}</div>`}).join('')+'<button onclick="getSets()">Download / update sets</button>'}
+  h=`<input placeholder="Search missing card name or number" value="${esc(sq)}" oninput="sq=this.value;renderSets()"><div id="sr"></div><div id="sl">`+Object.entries(S.miss).map(([code,a])=>{const no=a.filter(x=>!own.has(code+'#'+x.cn)),n=a.length-no.length;
+   return `<div class="box"><div class="row"><b>${code.toUpperCase()}</b><span class="m">${n}/${a.length}</span></div><progress max="${a.length}" value="${n}" style="width:100%;accent-color:#9b7fd1"></progress><button onclick="shown=shown=='${code}'?'':'${code}';draw()">${no.length} missing</button>${shown==code?no.map(x=>missRow(code,x)).join(''):''}</div>`}).join('')+'</div><button onclick="getSets()">Download / update sets</button>'}
  else h=[['Import a file','ManaBox CSV, or your PC history, snapshot or overrides file',"$('f').click()",'Choose'],['Total spent',money(S.spent),"edit('spent','Total spent in AUD')",'Edit'],['Sets to track',esc(S.sets),"edit('sets','Set codes, separated by commas')",'Edit'],['Backup cards','Saves a CSV to Downloads','exportCards()','Export'],['Factory reset','Removes all data from the app','reset()','Reset']].map(a=>`<div class="box row"><div><b>${a[0]}</b><div class="m">${a[1]}</div></div><button onclick="${a[2]}">${a[3]}</button></div>`).join('');
- $('m').innerHTML=h;if($('l'))renderList();camera();
+ $('m').innerHTML=h;if($('l'))renderList();if(tab=='Sets'&&card==null&&!scan)renderSets();
  $('n').innerHTML=['Home','Collection','Sets','Settings'].map(x=>`<button class="${x==tab?'on':''}" onclick="tab='${x}';card=null;scan=null;draw();scrollTo(0,0)">${x}</button>`).join('')}
 function setOv(){const k=key(card),v=+$('ov').value;if(v>0)S.ov[k]=v;else delete S.ov[k];save();draw();say('Saved')}
 function edit(k,label){const v=prompt(label,S[k]);if(v==null)return;S[k]=k=='spent'?+v.replace(/[^0-9.]/g,'')||0:v;if(k=='sets')S.miss={};save();draw()}
-function back(){if(scan){scan=null;draw();return true}if(card!=null){card=null;draw();return true}if(tab!='Home'){tab='Home';draw();return true}return false}
+function back(){for(const id of ['ask','full'])if($(id).style.display=='flex'){$(id).style.display='none';return true}if(scan){scan=null;draw();return true}if(card!=null){card=null;draw();return true}if(tab!='Home'){tab='Home';draw();return true}return false}
+const tabs=['Home','Collection','Sets','Settings'];let from=null;
+document.addEventListener('touchstart',e=>{from=e.touches.length==1&&!e.target.closest('input,#ask,#full,nav')?e.touches[0]:null},{passive:true});
+document.addEventListener('touchend',e=>{if(!from)return;const t=e.changedTouches[0],x=t.clientX-from.clientX,y=t.clientY-from.clientY;from=null;
+ if(Math.abs(x)<70||Math.abs(x)<2*Math.abs(y))return;
+ if(card!=null||scan){if(x>0){back();draw()}return}
+ const n=tabs.indexOf(tab)+(x<0?1:-1);if(tabs[n]){tab=tabs[n];draw();scrollTo(0,0)}},{passive:true});
 draw();if(S.day!=today()||Object.values(S.info).some(i=>!i.r))refresh();
 </script></body></html>
