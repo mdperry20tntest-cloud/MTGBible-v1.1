@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.5.2' }
 android {
     namespace 'com.tcgbible'
     compileSdk 34
-    defaultConfig { applicationId 'com.tcgbible'; minSdk 29; targetSdk 34; versionCode 7; versionName '1.6' }
+    defaultConfig { applicationId 'com.tcgbible'; minSdk 29; targetSdk 34; versionCode 8; versionName '1.7' }
     signingConfigs { debug { storeFile file('tcg.keystore'); storePassword 'tcgbible'; keyAlias 'tcg'; keyPassword 'tcgbible' } }
 }
 dependencies {

@@ -16,6 +16,7 @@ img{width:44px;border-radius:5px}img.full{width:70%;display:block;margin:0 auto 
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#181226}nav button{flex:1;border:0;border-top:3px solid transparent;border-radius:0;height:58px;padding:0}nav .on{background:none;color:#fff;border-color:#c9a24a}
 #msg{position:fixed;bottom:66px;left:16px;right:16px;background:#5b4396;color:#fff;border-radius:10px;padding:10px;display:none}
 #full,#ask{display:none;position:fixed;inset:0;z-index:5;background:#000e;align-items:center;justify-content:center;padding:16px}#full img{width:100%;max-height:100%;object-fit:contain;border-radius:18px}#ask .box{width:100%}
+html,body{overflow-x:hidden}body{touch-action:pan-y}main{min-height:70vh;will-change:transform}
 </style></head><body>
 <header><i></i><h1>TCG Bible</h1><p>My Magic: The Gathering collection</p><small>Art: Meel Tamphanon · © Wizards of the Coast · Scryfall</small></header>
 <main id="m"></main><div id="msg"></div><div id="full" onclick="this.style.display='none'"></div><div id="ask"></div><nav id="n"></nav><input type="file" id="f" hidden>
@@ -96,7 +97,7 @@ function found(card){scan.card=card;scan.picks=null;scan.open=false;scan.foil=fa
 async function lookup(set,num){const s=scan,k=set+num;s.looking=true;
  try{say('Looking up…',1);const c=await api(`https://api.scryfall.com/cards/${encodeURIComponent(set.toLowerCase())}/${encodeURIComponent(num)}`);if(scan==s){say('Card found');found(c)}}catch(e){say('No card found for '+set+' '+num+'. Try again.')}s.looking=false}
 function scanned(t){if(!scan||scan.card||scan.picks||scan.looking)return;
- const set=t.match(/\b([A-Z0-9]{3,4})\b[^A-Za-z0-9\n]{0,4}(?:EN|JA|DE|FR|IT|ES|PT)\b/),num=t.match(/\b(\d{1,4})\s*\/\s*\d{2,4}/)||t.match(/\b[CURMLTSP]\s?(\d{3,4})\b/)||t.match(/\b(0\d{3})\b/);
+ const set=t.match(/\b([A-Z0-9]{3,4})\b[^A-Za-z0-9\n]{0,4}(?:EN|JA|DE|FR|IT|ES|PT)\b/),num=t.match(/\b(0\d{3})\b/)||t.match(/\b(\d{1,4})\s*\/\s*\d{2,4}/)||t.match(/\b[CURMLTSP]\s?(?!(?:19|20)\d\d)(\d{3,4})\b/);
  if(set&&num)lookup(set[1],String(+(num[1])))}
 async function printings(name){try{say('Searching…',1);const c=await api('https://api.scryfall.com/cards/named?fuzzy='+encodeURIComponent(name));
  scan.picks=(await api('https://api.scryfall.com/cards/search?unique=prints&q='+encodeURIComponent('!"'+c.name+'" game:paper'))).data.slice(0,80);scan.card=null;say('Pick the set and number')}catch(e){say('No card found')}draw()}
@@ -159,15 +160,30 @@ function draw(){let h='';
    return `<div class="box"><div class="row"><b>${code.toUpperCase()}</b><span class="m">${n}/${a.length}</span></div><progress max="${a.length}" value="${n}" style="width:100%;accent-color:#9b7fd1"></progress><button onclick="shown=shown=='${code}'?'':'${code}';draw()">${no.length} missing</button>${shown==code?no.map(x=>missRow(code,x)).join(''):''}</div>`}).join('')+'</div><button onclick="getSets()">Download / update sets</button>'}
  else h=[['Import a file','ManaBox CSV, or your PC history, snapshot or overrides file',"$('f').click()",'Choose'],['Total spent',money(S.spent),"edit('spent','Total spent in AUD')",'Edit'],['Sets to track',esc(S.sets),"edit('sets','Set codes, separated by commas')",'Edit'],['Backup cards','Saves a CSV to Downloads','exportCards()','Export'],['Factory reset','Removes all data from the app','reset()','Reset']].map(a=>`<div class="box row"><div><b>${a[0]}</b><div class="m">${a[1]}</div></div><button onclick="${a[2]}">${a[3]}</button></div>`).join('');
  $('m').innerHTML=h;if($('l'))renderList();if(tab=='Sets'&&card==null&&!scan)renderSets();
- $('n').innerHTML=['Home','Collection','Sets','Settings'].map(x=>`<button class="${x==tab?'on':''}" onclick="tab='${x}';card=null;scan=null;draw();scrollTo(0,0)">${x}</button>`).join('')}
+ $('n').innerHTML=['Home','Collection','Sets','Settings'].map(x=>`<button class="${x==tab?'on':''}" onclick="go('${x}')">${x}</button>`).join('')}
 function setOv(){const k=key(card),v=+$('ov').value;if(v>0)S.ov[k]=v;else delete S.ov[k];save();draw();say('Saved')}
 function edit(k,label){const v=prompt(label,S[k]);if(v==null)return;S[k]=k=='spent'?+v.replace(/[^0-9.]/g,'')||0:v;if(k=='sets')S.miss={};save();draw()}
 function back(){for(const id of ['ask','full'])if($(id).style.display=='flex'){$(id).style.display='none';return true}if(scan){scan=null;draw();return true}if(card!=null){card=null;draw();return true}if(tab!='Home'){tab='Home';draw();return true}return false}
 const tabs=['Home','Collection','Sets','Settings'];let from=null;
-document.addEventListener('touchstart',e=>{from=e.touches.length==1&&!e.target.closest('input,#ask,#full,nav')?e.touches[0]:null},{passive:true});
-document.addEventListener('touchend',e=>{if(!from)return;const t=e.changedTouches[0],x=t.clientX-from.clientX,y=t.clientY-from.clientY;from=null;
- if(Math.abs(x)<70||Math.abs(x)<2*Math.abs(y))return;
- if(card!=null||scan){if(x>0){back();draw()}return}
- const n=tabs.indexOf(tab)+(x<0?1:-1);if(tabs[n]){tab=tabs[n];draw();scrollTo(0,0)}},{passive:true});
+let dx=0,sliding=false;
+const reduce=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// slides the current page out, swaps the content, then slides the new one in
+function slide(dir,change){const m=$('m'),swap=()=>{change();m.style.transform='';draw();scrollTo(0,0)};
+ if(!m.animate||reduce()){swap();return}
+ sliding=true;const opt={duration:140,easing:'ease-in',fill:'forwards'};
+ const out=m.animate([{transform:`translateX(${dx}px)`,opacity:1},{transform:`translateX(${-dir*100}%)`,opacity:0}],opt);
+ out.onfinish=()=>{swap();out.cancel();m.animate([{transform:`translateX(${dir*100}%)`,opacity:0},{transform:'translateX(0)',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'}).onfinish=()=>sliding=false;dx=0}}
+function go(x){if(sliding)return;const d=tabs.indexOf(x)-tabs.indexOf(tab);dx=0;const set=()=>{tab=x;card=null;scan=null};
+ if(!d){set();draw();scrollTo(0,0)}else slide(Math.sign(d),set)}
+const target=x=>card!=null||scan?x>0:!!tabs[tabs.indexOf(tab)+(x<0?1:-1)];
+document.addEventListener('touchstart',e=>{dx=0;from=!sliding&&e.touches.length==1&&!e.target.closest('input,#ask,#full,nav')?e.touches[0]:null},{passive:true});
+document.addEventListener('touchmove',e=>{if(!from)return;const t=e.touches[0],x=t.clientX-from.clientX,y=t.clientY-from.clientY;
+ if(!dx&&(Math.abs(x)<10||Math.abs(x)<1.5*Math.abs(y))){if(Math.abs(y)>10)from=null;return}
+ dx=target(x)?x:x/4;$('m').style.transform=`translateX(${dx}px)`},{passive:true});
+function release(cancel){if(!from)return;from=null;const x=dx,m=$('m');if(!x)return;
+ if(cancel||Math.abs(x)<60||!target(x)){m.style.transform='';m.animate?.([{transform:`translateX(${x}px)`},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});dx=0;return}
+ if(card!=null||scan)slide(-1,()=>back());else slide(x<0?1:-1,()=>tab=tabs[tabs.indexOf(tab)+(x<0?1:-1)])}
+document.addEventListener('touchend',()=>release(false),{passive:true});
+document.addEventListener('touchcancel',()=>release(true),{passive:true});
 draw();if(S.day!=today()||Object.values(S.info).some(i=>!i.r))refresh();
 </script></body></html>

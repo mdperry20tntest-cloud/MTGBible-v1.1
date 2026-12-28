@@ -19,7 +19,15 @@ import java.util.regex.*;
 
 public class ScanActivity extends ComponentActivity {
     private static final Pattern SET = Pattern.compile("\\b([A-Z0-9]{3,4})\\b[^A-Za-z0-9\\n]{0,4}(?:EN|JA|DE|FR|IT|ES|PT)\\b");
-    private static final Pattern NUM = Pattern.compile("\\b(\\d{1,4})\\s*/\\s*\\d{2,4}|\\b[CURMLTSP]\\s?(\\d{3,4})\\b|\\b(0\\d{3})\\b");
+    private static final Pattern[] NUMS = {
+        Pattern.compile("\\b(0\\d{3})\\b"),
+        Pattern.compile("\\b(\\d{1,4})\\s*/\\s*\\d{2,4}"),
+        Pattern.compile("\\b[CURMLTSP]\\s?(?!(?:19|20)\\d\\d)(\\d{3,4})\\b")
+    };
+    private static String number(String text) {
+        for (Pattern p : NUMS) { Matcher m = p.matcher(text); if (m.find()) return m.group(1); }
+        return null;
+    }
     private PreviewView view;
     private Camera camera;
     private boolean torch, done;
@@ -70,9 +78,9 @@ public class ScanActivity extends ComponentActivity {
     private void read(ImageProxy frame) {
         reader.process(InputImage.fromMediaImage(frame.getImage(), frame.getImageInfo().getRotationDegrees()))
             .addOnSuccessListener(t -> {
-                Matcher s = SET.matcher(t.getText()), n = NUM.matcher(t.getText());
-                if (done || !s.find() || !n.find()) return;
-                String number = n.group(1) != null ? n.group(1) : n.group(2) != null ? n.group(2) : n.group(3);
+                Matcher s = SET.matcher(t.getText());
+                String number = number(t.getText());
+                if (done || !s.find() || number == null) return;
                 String key = s.group(1) + " " + number;
                 if (key.equals(previous)) {
                     done = true;
