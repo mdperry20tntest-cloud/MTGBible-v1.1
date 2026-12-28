@@ -20,18 +20,23 @@ import java.util.regex.*;
 public class ScanActivity extends ComponentActivity {
     private static final Pattern SET = Pattern.compile("\\b([A-Z0-9]{3,4})\\b[^A-Za-z0-9\\n]{0,4}(?:EN|JA|DE|FR|IT|ES|PT)\\b");
     private static final Pattern[] NUMS = {
-        Pattern.compile("\\b(0\\d{3})\\b"),
+        Pattern.compile("\\b([0O][0-9O]{3})\\b"),
         Pattern.compile("\\b(\\d{1,4})\\s*/\\s*\\d{2,4}"),
         Pattern.compile("\\b[CURMLTSP]\\s?(?!(?:19|20)\\d\\d)(\\d{3,4})\\b")
     };
     private static String number(String text) {
-        for (Pattern p : NUMS) { Matcher m = p.matcher(text); if (m.find()) return m.group(1); }
+        for (Pattern p : NUMS) {
+            Matcher m = p.matcher(text);
+            if (m.find()) return String.valueOf(Integer.parseInt(m.group(1).replace('O', '0')));
+        }
         return null;
     }
+    private final java.util.HashMap<String, Integer> seen = new java.util.HashMap<>();
+    private TextView status;
+    private final long started = System.currentTimeMillis();
     private PreviewView view;
     private Camera camera;
     private boolean torch, done;
-    private String previous = "";
     private TextRecognizer reader;
 
     @Override protected void onCreate(Bundle state) {
@@ -50,8 +55,22 @@ public class ScanActivity extends ComponentActivity {
                     view.getMeteringPointFactory().createPoint(e.getX(), e.getY())).build());
             return true;
         });
+        android.view.View guide = new android.view.View(this);
+        android.graphics.drawable.GradientDrawable edge = new android.graphics.drawable.GradientDrawable();
+        edge.setStroke(8, 0xFFC9A24A);
+        edge.setCornerRadius(40);
+        guide.setBackground(edge);
+        int w = getResources().getDisplayMetrics().widthPixels * 4 / 5;
+        root.addView(guide, new FrameLayout.LayoutParams(w, w * 7 / 5, Gravity.CENTER));
+        status = new TextView(this);
+        status.setTextColor(0xFFFFFFFF);
+        status.setBackgroundColor(0xCC231A38);
+        status.setTextSize(18);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(32, 32, 32, 32);
+        status.setText("Starting camera…");
+        root.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         setContentView(root);
-        Toast.makeText(this, "Point at the bottom-left of the card. Tap to focus.", Toast.LENGTH_LONG).show();
         if (checkSelfPermission(Manifest.permission.CAMERA) == 0) start();
         else requestPermissions(new String[]{Manifest.permission.CAMERA}, 3);
     }
@@ -68,6 +87,7 @@ public class ScanActivity extends ComponentActivity {
                 ImageAnalysis frames = new ImageAnalysis.Builder().setTargetResolution(new Size(1080, 1920)).build();
                 frames.setAnalyzer(getMainExecutor(), this::read);
                 camera = future.get().bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, frames);
+                camera.getCameraControl().setZoomRatio(1.4f);
             } catch (Exception e) {
                 Toast.makeText(this, "Camera could not start", Toast.LENGTH_LONG).show();
                 finish();
@@ -78,16 +98,28 @@ public class ScanActivity extends ComponentActivity {
     private void read(ImageProxy frame) {
         reader.process(InputImage.fromMediaImage(frame.getImage(), frame.getImageInfo().getRotationDegrees()))
             .addOnSuccessListener(t -> {
+                if (done) return;
                 Matcher s = SET.matcher(t.getText());
-                String number = number(t.getText());
-                if (done || !s.find() || number == null) return;
-                String key = s.group(1) + " " + number;
-                if (key.equals(previous)) {
-                    done = true;
-                    setResult(RESULT_OK, new Intent().putExtra("text", t.getText()));
-                    finish();
+                String set = s.find() ? s.group(1) : null, number = number(t.getText());
+                if (set == null || number == null) {
+                    if (set != null) status.setText("Found set " + set + ". Looking for the number…");
+                    else if (number != null) status.setText("Found number " + number + ". Looking for the set code…");
+                    else if (System.currentTimeMillis() - started > 8000) status.setText("Still looking. Try more light, tap to focus,\nor move a little further back.");
+                    else status.setText("Scanning… fit the card inside the gold frame");
+                    return;
                 }
-                previous = key;
+                String key = set + " #" + number;
+                int votes = seen.merge(key, 1, Integer::sum);
+                status.setText("Reading " + key + "… hold steady");
+                if (votes >= 2) {
+                    done = true;
+                    status.setText("✓ Got " + key);
+                    status.setBackgroundColor(0xFF2E9E4F);
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80).startTone(android.media.ToneGenerator.TONE_PROP_BEEP);
+                    setResult(RESULT_OK, new Intent().putExtra("set", set).putExtra("number", number));
+                    status.postDelayed(this::finish, 500);
+                }
             })
             .addOnCompleteListener(t -> frame.close());
     }

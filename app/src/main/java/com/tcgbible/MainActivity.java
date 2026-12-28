@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
             try {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                v.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+                v.put(MediaStore.Downloads.MIME_TYPE, name.endsWith(".json") ? "application/json" : "text/csv");
                 Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                 try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(text.getBytes("UTF-8")); }
                 js("say('Saved to Downloads')");
@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
         web.loadUrl("https://tcgbible.local/");
     }
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (req == 2 && res == RESULT_OK) js("scanned(" + JSONObject.quote(data.getStringExtra("text")) + ")");
+        if (req == 2 && res == RESULT_OK) js("scanned(" + JSONObject.quote(data.getStringExtra("set")) + "," + JSONObject.quote(data.getStringExtra("number")) + ")");
         if (req == 1 && picker != null) {
             picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             picker = null;
